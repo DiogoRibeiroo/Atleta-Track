@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AtletaTrack Live</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    html, body { height: 100%; margin: 0; }
+    #map { height: 100%; width: 100%; }
+    .leaflet-container { background: #0f172a; }
+
+    .tab-active {
+      background: rgba(236,72,153,0.18) !important;
+      border-color: #ec4899 !important;
+      color: #f9a8d4 !important;
+    }
+
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+
+    #toast {
+      position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%);
+      background: #1e293b; border: 1px solid #334155;
+      color: #f1f5f9; padding: .6rem 1.2rem; border-radius: .75rem;
+      font-size: .8rem; font-weight: 600; pointer-events: none;
+      opacity: 0; transition: opacity .3s; z-index: 9999;
+      box-shadow: 0 8px 32px rgba(0,0,0,.5);
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+
+<body class="bg-slate-900 text-slate-100 flex flex-col md:flex-row h-full overflow-hidden">
+
+  <!-- ─── SIDEBAR ─────────────────────────────────────────── -->
+  <aside class="w-full md:w-[22rem] bg-slate-800 border-b md:border-b-0 md:border-r border-slate-700 flex flex-col overflow-hidden">
+
+    <!-- Header -->
+    <div class="px-4 py-3 border-b border-slate-700 shrink-0">
+      <h1 class="text-lg font-black text-pink-500 tracking-tight">🏃 AtletaTrack Live</h1>
+      <div class="flex items-center gap-1.5 mt-1">
+        <span class="text-[10px] text-slate-500">Compartilhe:</span>
+        <button id="share-url"
+          class="text-[10px] text-sky-400 font-mono hover:text-sky-300 transition-colors"
+          onclick="navigator.clipboard.writeText(this.textContent).then(()=>toast('🔗 Link copiado!'))">
+        </button>
+      </div>
+    </div>
+
+    <!-- Race tab bar -->
+    <div id="race-tabs"
+      class="flex items-center gap-1.5 px-2 py-2 border-b border-slate-700 overflow-x-auto shrink-0 min-h-[3rem]">
+      <button id="btn-new-race-tab"
+        class="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-lg border border-dashed border-slate-600 text-slate-400 text-xs hover:border-sky-500 hover:text-sky-400 transition-colors whitespace-nowrap">
+        + Nova prova
+      </button>
+    </div>
+
+    <!-- ── Panel: empty state ── -->
+    <div id="panel-empty" class="flex-1 flex flex-col items-center justify-center p-8 text-center">
+      <div class="text-5xl mb-4">🏁</div>
+      <p class="text-slate-300 font-semibold">Nenhuma prova ainda</p>
+      <p class="text-slate-500 text-xs mt-1">Clique em <span class="text-sky-400 font-bold">+ Nova prova</span> para começar.</p>
+    </div>
+
+    <!-- ── Panel: new race form ── -->
+    <div id="panel-new-race" class="hidden flex-1 overflow-y-auto p-4 space-y-4">
+      <h2 class="text-sm font-bold text-sky-400">✏️ Nova prova</h2>
+
+      <div>
+        <label class="block text-[10px] uppercase tracking-widest text-slate-400 mb-1.5">Nome</label>
+        <input id="new-race-name" type="text" placeholder="Ex.: Circuito do Parque"
+          class="w-full bg-slate-900 border border-slate-700 focus:border-sky-500 outline-none rounded-lg px-3 py-2 text-sm transition-colors"/>
+      </div>
+
+      <div>
+        <label class="block text-[10px] uppercase tracking-widest text-slate-400 mb-1.5">Cor da rota</label>
+        <input id="new-race-color" type="color" value="#ec4899"
+          class="w-full h-10 bg-slate-900 border border-slate-700 rounded-lg cursor-pointer"/>
+      </div>
+
+      <div class="bg-slate-900/60 border border-slate-700 rounded-xl p-3 space-y-2">
+        <p class="text-[11px] text-slate-400">
+          Ative o desenho e clique no mapa para traçar o percurso.<br>
+          <span class="text-emerald-400">Primeiro ponto = Largada</span> &nbsp;·&nbsp;
+          <span class="text-amber-400">Último ponto = Chegada</span>
+        </p>
+        <div id="draft-counter" class="text-xs text-sky-400 font-mono min-h-[1rem]"></div>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button id="btn-toggle-draw"
+          class="flex-1 bg-sky-700 hover:bg-sky-600 text-white text-sm font-semibold px-3 py-2 rounded-lg transition-colors">
+          ✏️ Ativar desenho
+        </button>
+        <button id="btn-clear-draft"
+          class="bg-slate-700 hover:bg-slate-600 text-white text-sm font-semibold px-3 py-2 rounded-lg transition-colors">
+          🗑 Limpar
+        </button>
+      </div>
+
+      <button id="btn-save-race"
+        class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg transition-colors text-sm">
+        💾 Salvar prova
+      </button>
+    </div>
+
+    <!-- ── Panel: race detail ── -->
+    <div id="panel-race" class="hidden flex-1 overflow-y-auto p-4 space-y-4">
+
+      <!-- Race header -->
+      <div class="flex items-start gap-3">
+        <div id="rp-color-bar" class="w-1 self-stretch rounded-full shrink-0"></div>
+        <div class="flex-1 min-w-0">
+          <h2 id="rp-name" class="text-base font-bold text-white leading-tight truncate"></h2>
+          <div class="flex items-center flex-wrap gap-2 mt-1.5">
+            <span id="rp-status-badge" class="text-[10px] px-2 py-0.5 rounded-full font-semibold"></span>
+            <span id="rp-path-info" class="text-[10px] text-slate-500"></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Race actions -->
+      <div class="flex gap-2">
+        <button id="rp-btn-start"
+          class="hidden flex-1 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold py-2.5 rounded-lg transition-colors">
+          🚀 Iniciar prova
+        </button>
+        <button id="rp-btn-bot"
+          class="flex-1 bg-violet-700 hover:bg-violet-600 text-white text-sm font-bold py-2.5 rounded-lg transition-colors">
+          🤖 + Bot
+        </button>
+      </div>
+
+      <!-- Join as participant -->
+      <div class="bg-slate-950/60 border border-slate-700 rounded-xl p-3 space-y-2">
+        <h3 class="text-[10px] uppercase tracking-widest text-slate-400">Entrar como participante</h3>
+        <input id="rp-participant-name" type="text" placeholder="Seu nome"
+          class="w-full bg-slate-900 border border-slate-700 focus:border-pink-500 outline-none rounded-lg px-3 py-2 text-sm transition-colors"/>
+        <button id="rp-btn-join"
+          class="w-full bg-pink-600 hover:bg-pink-500 text-white font-bold py-2 rounded-lg text-sm transition-colors">
+          📍 Entrar e ligar GPS
+        </button>
+        <p id="rp-gps-status" class="text-[11px] text-slate-400 min-h-[1rem]"></p>
+      </div>
+
+      <!-- Leaderboard -->
+      <div class="bg-slate-950/60 border border-slate-700 rounded-xl p-3">
+        <div class="flex items-center justify-between mb-2.5">
+          <h3 class="text-sm font-bold text-amber-400">Classificação</h3>
+          <span class="flex items-center gap-1 text-[10px] text-slate-500">
+            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>ao vivo
+          </span>
+        </div>
+        <div id="rp-leaderboard" class="space-y-1.5"></div>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- ─── MAP ───────────────────────────────────────────── -->
+  <main class="flex-1 h-[45vh] md:h-full">
+    <div id="map"></div>
+  </main>
+
+  <!-- Toast -->
+  <div id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+  // ─── Map setup ───────────────────────────────────────────────────────────
+  const map = L.map('map', { zoomControl: true }).setView([-15.77, -47.92], 14);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { maxZoom: 20 }).addTo(map);
+
+  const layers = {
+    race:  L.layerGroup().addTo(map),
+    live:  L.layerGroup().addTo(map),
+    draft: L.layerGroup().addTo(map),
+  };
+
+  // ─── App state ───────────────────────────────────────────────────────────
+  const S = {
+    races:             [],
+    currentRaceId:     localStorage.getItem('atl_raceId')  || null,
+    currentAthleteId:  localStorage.getItem('atl_athId')   || null,
+    drawing:           false,
+    draftPath:         [],
+    gpsWatchId:        null,
+  };
+
+  let athletesById = {};
+  let markersById  = {};
+
+  // ─── Toast ───────────────────────────────────────────────────────────────
+  let toastTimer;
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
+  }
+
+  // ─── Share URL (always shows https + port 8443) ──────────────────────────
+  (function () {
+    const proto = location.protocol;                          // "https:"
+    const host  = location.hostname;                          // IP or localhost
+    const port  = location.port || (proto === 'https:' ? '443' : '80');
+    document.getElementById('share-url').textContent =
+      `${proto}//${host}:${port}`;
+  })();
+
+  // ─── Icons ───────────────────────────────────────────────────────────────
+  function makeIcon(emoji, bg, ring = false) {
+    return L.divIcon({
+      className: '',
+      html: `<div style="
+        width:34px;height:34px;border-radius:50%;
+        background:${bg};border:2.5px solid #fff;
+        display:flex;align-items:center;justify-content:center;
+        box-shadow:0 4px 18px rgba(0,0,0,.45);
+        font-size:17px;color:#fff;
+        ${ring ? 'outline:3px solid rgba(255,255,255,.35);outline-offset:2px;' : ''}
+      ">${emoji}</div>`,
+      iconSize:   [34,34],
+      iconAnchor: [17,17],
+    });
+  }
+
+  function athleteIcon(ath, isMe) {
+    const emoji = ath.role === 'bot' ? '🤖' : '🏃';
+    const bg    = ath.finished ? '#eab308' : (ath.color || '#38bdf8');
+    return makeIcon(emoji, bg, isMe);
+  }
+
+  // ─── Panel switcher ──────────────────────────────────────────────────────
+  function showPanel(name) {
+    ['empty','new-race','race'].forEach(p => {
+      document.getElementById(`panel-${p}`).classList.toggle('hidden', p !== name);
+      if (p !== name) document.getElementById(`panel-${p}`).classList.remove('flex');
+    });
+    if (name === 'empty') document.getElementById('panel-empty').classList.add('flex');
+  }
+
+  // ─── Race tab bar ─────────────────────────────────────────────────────────
+  function renderTabs() {
+    document.querySelectorAll('.race-tab').forEach(el => el.remove());
+    const container = document.getElementById('race-tabs');
+    const newBtn    = document.getElementById('btn-new-race-tab');
+
+    S.races.forEach(race => {
+      const btn = document.createElement('button');
+      btn.className = 'race-tab shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 text-xs hover:border-pink-500 hover:text-pink-300 transition-colors whitespace-nowrap';
+      btn.dataset.raceId = race.id;
+      btn.innerHTML = `<span style="color:${race.color};font-size:8px;">●</span>${race.name}`;
+      if (race.id === S.currentRaceId) btn.classList.add('tab-active');
+      btn.addEventListener('click', () => selectRace(race.id));
+      container.insertBefore(btn, newBtn);
+    });
+  }
+
+  function setTabActive(raceId) {
+    document.querySelectorAll('.race-tab').forEach(btn => {
+      btn.classList.toggle('tab-active', btn.dataset.raceId === raceId);
+    });
+    document.getElementById('btn-new-race-tab').classList.remove('tab-active');
+  }
+
+  // ─── Race panel ───────────────────────────────────────────────────────────
+  function renderRacePanel(race) {
+    document.getElementById('rp-name').textContent       = race.name;
+    document.getElementById('rp-color-bar').style.background = race.color;
+    const distStr = race.distance_km > 0 ? `${race.distance_km.toFixed(1)} km` : '';
+    document.getElementById('rp-path-info').textContent = distStr;
+
+    const badge    = document.getElementById('rp-status-badge');
+    const startBtn = document.getElementById('rp-btn-start');
+
+    if (race.status === 'waiting') {
+      badge.textContent  = '⏳ Aguardando';
+      badge.className    = 'text-[10px] px-2 py-0.5 rounded-full font-semibold bg-slate-700 text-slate-300';
+      startBtn.classList.remove('hidden');
+    } else if (race.status === 'started') {
+      badge.textContent  = '🟢 Em andamento';
+      badge.className    = 'text-[10px] px-2 py-0.5 rounded-full font-semibold bg-emerald-900/70 text-emerald-300';
+      startBtn.classList.add('hidden');
+    } else {
+      badge.textContent  = '🏁 Finalizada';
+      badge.className    = 'text-[10px] px-2 py-0.5 rounded-full font-semibold bg-yellow-900/70 text-yellow-300';
+      startBtn.classList.add('hidden');
+    }
+  }
+
+  // ─── Leaderboard ─────────────────────────────────────────────────────────
+  function renderLeaderboard(athletes, pathLen) {
+    const lb = document.getElementById('rp-leaderboard');
+
+    if (athletes.length === 0) {
+      lb.innerHTML = '<p class="text-xs text-slate-500 text-center py-3">Nenhum participante ainda.<br><span class="text-[10px]">Clique em "Entrar e ligar GPS" no celular.</span></p>';
+      return;
+    }
+
+    const sorted = [...athletes].sort((a, b) => {
+      if (a.finished && !b.finished) return -1;
+      if (!a.finished && b.finished) return 1;
+      if (a.finished && b.finished) return a.total_time_sec - b.total_time_sec;
+      return b.waypoint - a.waypoint;
+    });
+
+    lb.innerHTML = sorted.map((ath, idx) => {
+      const isMe    = ath.id === S.currentAthleteId;
+      const pct     = ath.finished
+        ? 100
+        : pathLen > 1 ? Math.min(100, ((ath.waypoint - 1) / (pathLen - 1)) * 100) : 0;
+      const barColor = ath.finished ? '#eab308' : ath.color;
+      const medal   = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx+1}º`;
+      const timeStr = ath.finished ? formatTime(ath.total_time_sec) : '';
+
+      return `
+        <div class="rounded-xl p-2.5 border transition-colors ${ath.finished ? 'bg-yellow-950/30 border-yellow-800/60' : 'bg-slate-700/25 border-slate-700/60'}">
+          <div class="flex items-center gap-2">
+            <span class="text-sm w-6 text-center shrink-0">${medal}</span>
+            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${ath.color}"></span>
+            <div class="flex-1 min-w-0">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-semibold text-slate-100 truncate">
+                  ${ath.name}${isMe ? ' <span class="text-emerald-400 text-[10px] font-normal">(você)</span>' : ''}
+                </span>
+                <span class="text-[10px] font-mono text-slate-300 shrink-0">${timeStr}</span>
+              </div>
+              <div class="mt-1.5 h-1.5 rounded-full bg-slate-700 overflow-hidden">
+                <div class="h-full rounded-full transition-all duration-500"
+                  style="width:${pct}%;background:${barColor}"></div>
+              </div>
+            </div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  function formatTime(sec) {
+    if (sec < 60) return `${sec.toFixed(1)}s`;
+    const m = Math.floor(sec / 60);
+    const s = (sec % 60).toFixed(1);
+    return `${m}m ${s}s`;
+  }
+
+  // ─── Map: route rendering ─────────────────────────────────────────────────
+  function renderRoute(race) {
+    layers.race.clearLayers();
+    layers.live.clearLayers();
+    athletesById = {};
+    markersById  = {};
+
+    if (!race || !race.path || race.path.length < 2) return;
+
+    const coords = race.path.map(p => [p.latitude, p.longitude]);
+    const line   = L.polyline(coords, { color: race.color, weight: 5, opacity: .9 }).addTo(layers.race);
+
+    L.marker(coords[0], { icon: makeIcon('🏁', '#22c55e') }).addTo(layers.race).bindPopup('<b>Largada</b>');
+    L.marker(coords.at(-1), { icon: makeIcon('🏆', '#f59e0b') }).addTo(layers.race).bindPopup('<b>Chegada</b>');
+
+    const bounds = line.getBounds();
+    if (bounds.isValid()) map.fitBounds(bounds.pad(0.2));
+  }
+
+  function upsertMarker(ath) {
+    const isMe = ath.id === S.currentAthleteId;
+    if (markersById[ath.id]) {
+      markersById[ath.id].setLatLng([ath.position.latitude, ath.position.longitude]);
+      markersById[ath.id].setIcon(athleteIcon(ath, isMe));
+    } else {
+      const m = L.marker([ath.position.latitude, ath.position.longitude], { icon: athleteIcon(ath, isMe) })
+        .addTo(layers.live)
+        .bindPopup(`<b>${ath.name}</b><br>${ath.role}${ath.finished ? `<br>✅ ${formatTime(ath.total_time_sec)}` : ''}`);
+      markersById[ath.id] = m;
+    }
+  }
+
+  // ─── Fetch athletes ───────────────────────────────────────────────────────
+  function fetchAthletes(raceId) {
+    fetch(`/api/races/${raceId}/athletes`)
+      .then(r => r.json())
+      .then(list => {
+        const ids = new Set(list.map(a => a.id));
+        Object.keys(markersById).forEach(id => {
+          if (!ids.has(id)) { layers.live.removeLayer(markersById[id]); delete markersById[id]; }
+        });
+
+        athletesById = {};
+        list.forEach(ath => {
+          athletesById[ath.id] = ath;
+          upsertMarker(ath);
+        });
+
+        const race = S.races.find(r => r.id === raceId);
+        renderLeaderboard(list, race?.path?.length ?? 2);
+      })
+      .catch(() => {});
+  }
+
+  // ─── Select race ──────────────────────────────────────────────────────────
+  function selectRace(raceId) {
+    S.currentRaceId = raceId;
+    localStorage.setItem('atl_raceId', raceId);
+    setTabActive(raceId);
+
+    const race = S.races.find(r => r.id === raceId);
+    if (!race) return;
+
+    showPanel('race');
+    renderRacePanel(race);
+    renderRoute(race);
+    fetchAthletes(raceId);
+  }
+
+  // ─── Load races ───────────────────────────────────────────────────────────
+  function loadRaces() {
+    fetch('/api/races')
+      .then(r => r.json())
+      .then(races => {
+        S.races = races;
+        renderTabs();
+
+        if (races.length === 0) {
+          showPanel('empty');
+          return;
+        }
+
+        const alreadyOnNew = !document.getElementById('panel-new-race').classList.contains('hidden');
+        if (alreadyOnNew) return;
+
+        if (S.currentRaceId && races.some(r => r.id === S.currentRaceId)) {
+          selectRace(S.currentRaceId);
+        } else {
+          selectRace(races[0].id);
+        }
+      })
+      .catch(() => {});
+  }
+
+  // ─── Buttons: new race tab ────────────────────────────────────────────────
+  document.getElementById('btn-new-race-tab').addEventListener('click', () => {
+    S.currentRaceId = null;
+    document.querySelectorAll('.race-tab').forEach(b => b.classList.remove('tab-active'));
+    document.getElementById('btn-new-race-tab').classList.add('tab-active');
+    layers.race.clearLayers();
+    layers.live.clearLayers();
+    showPanel('new-race');
+  });
+
+  // ─── Drawing ──────────────────────────────────────────────────────────────
+  document.getElementById('btn-toggle-draw').addEventListener('click', () => {
+    S.drawing = !S.drawing;
+    const btn = document.getElementById('btn-toggle-draw');
+    btn.textContent = S.drawing ? '✏️ Desenho ATIVO — clique no mapa' : '✏️ Ativar desenho';
+    btn.className   = S.drawing
+      ? 'flex-1 bg-sky-500 text-white text-sm font-semibold px-3 py-2 rounded-lg transition-colors ring-2 ring-sky-300'
+      : 'flex-1 bg-sky-700 hover:bg-sky-600 text-white text-sm font-semibold px-3 py-2 rounded-lg transition-colors';
+    map.getContainer().style.cursor = S.drawing ? 'crosshair' : '';
+  });
+
+  document.getElementById('btn-clear-draft').addEventListener('click', () => {
+    S.draftPath = [];
+    layers.draft.clearLayers();
+    document.getElementById('draft-counter').textContent = '';
+  });
+
+  map.on('click', e => {
+    if (!S.drawing) return;
+    S.draftPath.push({ latitude: e.latlng.lat, longitude: e.latlng.lng });
+    renderDraft();
+    document.getElementById('draft-counter').textContent =
+      `${S.draftPath.length} ponto(s) marcado(s)`;
+  });
+
+  function renderDraft() {
+    layers.draft.clearLayers();
+    if (!S.draftPath.length) return;
+
+    const coords = S.draftPath.map(p => [p.latitude, p.longitude]);
+    L.polyline(coords, { color: '#38bdf8', weight: 4, dashArray: '9 6' }).addTo(layers.draft);
+
+    S.draftPath.forEach((p, i) => {
+      const bg = i === 0 ? '#22c55e' : i === S.draftPath.length - 1 ? '#f59e0b' : '#3b82f6';
+      L.marker([p.latitude, p.longitude], { icon: makeIcon('·', bg) }).addTo(layers.draft);
+    });
+  }
+
+  // ─── Save race ────────────────────────────────────────────────────────────
+  document.getElementById('btn-save-race').addEventListener('click', async () => {
+    const name  = document.getElementById('new-race-name').value.trim();
+    const color = document.getElementById('new-race-color').value;
+
+    if (!name)                   { toast('⚠️ Digite o nome da prova.'); return; }
+    if (S.draftPath.length < 2)  { toast('⚠️ Marque pelo menos 2 pontos no mapa.'); return; }
+
+    const res = await fetch('/api/races', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, color, path: S.draftPath }),
+    });
+
+    if (!res.ok) { toast('❌ Erro ao salvar prova.'); return; }
+
+    const race = await res.json();
+
+    S.draftPath = [];
+    S.drawing   = false;
+    layers.draft.clearLayers();
+    map.getContainer().style.cursor = '';
+    document.getElementById('new-race-name').value         = '';
+    document.getElementById('draft-counter').textContent   = '';
+    document.getElementById('btn-toggle-draw').textContent = '✏️ Ativar desenho';
+
+    await loadRaces();
+    selectRace(race.id);
+    toast(`✅ Prova "${race.name}" criada!`);
+  });
+
+  // ─── Start race ───────────────────────────────────────────────────────────
+  document.getElementById('rp-btn-start').addEventListener('click', async () => {
+    if (!S.currentRaceId) return;
+    const res = await fetch(`/api/races/${S.currentRaceId}/start`, { method: 'POST' });
+    if (!res.ok) { toast('❌ ' + (await res.text())); return; }
+    const race = await res.json();
+    const idx  = S.races.findIndex(r => r.id === race.id);
+    if (idx >= 0) S.races[idx] = race;
+    renderRacePanel(race);
+    toast('🚀 Prova iniciada!');
+  });
+
+  // ─── Add bot ──────────────────────────────────────────────────────────────
+  document.getElementById('rp-btn-bot').addEventListener('click', async () => {
+    if (!S.currentRaceId) return;
+    const res = await fetch(`/api/races/${S.currentRaceId}/bot`, { method: 'POST' });
+    if (!res.ok) { toast('❌ ' + (await res.text())); return; }
+    const view = await res.json();
+    toast(`🤖 ${view.name} adicionado — aguardando largada!`);
+    fetchAthletes(S.currentRaceId);
+  });
+
+  // ─── Join as participant ──────────────────────────────────────────────────
+  document.getElementById('rp-btn-join').addEventListener('click', async () => {
+    if (!S.currentRaceId) { toast('Selecione uma prova.'); return; }
+
+    const name   = document.getElementById('rp-participant-name').value.trim() || 'Participante';
+    const status = document.getElementById('rp-gps-status');
+
+    // Request GPS permission proactively before the API call,
+    // so the browser prompt is clearly tied to the user gesture.
+    status.textContent = '📡 Solicitando permissão de GPS...';
+    const permOk = await requestGPSPermission();
+    if (!permOk) {
+      status.textContent = '❌ GPS negado. Permita localização nas configurações do navegador e tente novamente.';
+      return;
+    }
+
+    const res = await fetch(`/api/races/${S.currentRaceId}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, role: 'participant' }),
+    });
+
+    if (!res.ok) { toast('❌ ' + (await res.text())); return; }
+
+    const ath = await res.json();
+    S.currentAthleteId = ath.id;
+    localStorage.setItem('atl_athId', ath.id);
+    localStorage.setItem('atl_athRace', S.currentRaceId);
+
+    status.textContent = '📡 GPS ativo — aguardando o início da prova...';
+    document.getElementById('rp-btn-join').textContent = '✅ Inscrito';
+    document.getElementById('rp-btn-join').disabled    = true;
+
+    startGPS(ath.id);
+    fetchAthletes(S.currentRaceId);
+  });
+
+  // Explicitly trigger geolocation so the browser permission prompt fires
+  // while we are inside a user-gesture handler. Resolves true/false.
+  function requestGPSPermission() {
+    return new Promise(resolve => {
+      if (!navigator.geolocation) { resolve(false); return; }
+      navigator.geolocation.getCurrentPosition(
+        () => resolve(true),
+        () => resolve(false),
+        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      );
+    });
+  }
+
+  function startGPS(athId) {
+    const status = document.getElementById('rp-gps-status');
+    if (!navigator.geolocation) {
+      status.textContent = '❌ Navegador sem suporte a GPS.';
+      return;
+    }
+    if (S.gpsWatchId !== null) navigator.geolocation.clearWatch(S.gpsWatchId);
+
+    S.gpsWatchId = navigator.geolocation.watchPosition(
+      async pos => {
+        try {
+          await fetch(`/api/athletes/${athId}/position`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+          });
+          status.textContent = `📡 GPS enviando... (±${Math.round(pos.coords.accuracy)}m)`;
+        } catch {
+          status.textContent = '⚠️ Erro ao enviar posição.';
+        }
+      },
+      err => {
+        if (err.code === err.PERMISSION_DENIED) {
+          status.textContent = '❌ GPS bloqueado. Vá em Configurações → Permissões do site → Localização e permita.';
+        } else {
+          status.textContent = `❌ GPS erro: ${err.message}`;
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
+    );
+  }
+
+  // ─── SSE ─────────────────────────────────────────────────────────────────
+  const sse = new EventSource('/stream');
+
+  sse.onmessage = event => {
+    const msg = JSON.parse(event.data);
+
+    if (msg.type === 'athlete') {
+      if (msg.race_id !== S.currentRaceId) return;
+
+      let ath = athletesById[msg.athlete_id];
+      if (!ath) {
+        fetchAthletes(msg.race_id);
+        return;
+      }
+
+      ath.position      = msg.position;
+      ath.finished      = msg.finished;
+      ath.total_time_sec = msg.total_time_sec;
+      ath.waypoint      = msg.waypoint;
+
+      upsertMarker(ath);
+
+      const race = S.races.find(r => r.id === S.currentRaceId);
+      renderLeaderboard(Object.values(athletesById), race?.path?.length ?? 2);
+
+      if (msg.finished && msg.athlete_id === S.currentAthleteId) {
+        toast(`🏆 Você terminou em ${formatTime(msg.total_time_sec)}!`);
+      }
+    }
+
+    if (msg.type === 'race') {
+      const updated = msg.race;
+      const idx = S.races.findIndex(r => r.id === updated.id);
+      if (idx >= 0) S.races[idx] = updated;
+
+      if (updated.id === S.currentRaceId) {
+        renderRacePanel(updated);
+        if (updated.status === 'started') {
+          toast('🚀 A prova começou!');
+          document.getElementById('rp-gps-status').textContent = '📡 Prova em andamento — GPS ativo!';
+        }
+      }
+    }
+  };
+
+  sse.onerror = () => {};
+
+  // ─── Periodic athlete refresh ─────────────────────────────────────────────
+  setInterval(() => {
+    if (S.currentRaceId) fetchAthletes(S.currentRaceId);
+  }, 5000);
+
+  // ─── Bootstrap ───────────────────────────────────────────────────────────
+  loadRaces();
+  </script>
+</body>
+</html>

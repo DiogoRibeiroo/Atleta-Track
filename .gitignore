@@ -1,0 +1,13 @@
+# Binário compilado
+/atletatrack
+*.exe
+
+# Artefatos de build/test do Go
+*.test
+*.out
+
+# Editores / SO
+.DS_Store
+*.swp
+.idea/
+.vscode/

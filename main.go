@@ -11,12 +11,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"math"
 	"math/big"
 	"math/rand"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -58,12 +59,20 @@ type Athlete struct {
 	Role   string `json:"role"` // participant | bot
 }
 
+// Telemetry holds the live performance readout derived from GPS movement.
+type Telemetry struct {
+	SpeedKmh     float64 `json:"speed_kmh"`       // smoothed ground speed
+	PaceSecPerKm float64 `json:"pace_sec_per_km"` // 0 when not moving
+	EtaSec       float64 `json:"eta_sec"`         // estimate to the finish, 0 when stopped/finished
+}
+
 type AthleteView struct {
 	Athlete
 	Position     Position `json:"position"`
 	Finished     bool     `json:"finished"`
 	TotalTimeSec float64  `json:"total_time_sec"`
 	Waypoint     int      `json:"waypoint"`
+	Telemetry    `json:"telemetry"`
 }
 
 // ─── SSE envelope ────────────────────────────────────────────────────────────
@@ -76,6 +85,7 @@ type AthleteSSE struct {
 	Finished     bool     `json:"finished"`
 	TotalTimeSec float64  `json:"total_time_sec"`
 	Waypoint     int      `json:"waypoint"`
+	Telemetry    `json:"telemetry"`
 }
 
 type RaceSSE struct {
@@ -93,6 +103,9 @@ type Tracker struct {
 	totalTime time.Duration
 	currentWp int
 	joinedAt  time.Time
+
+	speedMps float64   // exponentially smoothed ground speed
+	tele     Telemetry // last computed readout (so snapshots stay cheap)
 }
 
 func newTracker(a Athlete, initial Position) *Tracker {
@@ -104,24 +117,38 @@ func newTracker(a Athlete, initial Position) *Tracker {
 	}
 }
 
-func (t *Tracker) snapshot() (Athlete, Position, bool, float64, int) {
+func (t *Tracker) snapshot() (Athlete, Position, bool, float64, int, Telemetry) {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
-	return t.athlete, t.pos, t.finished, t.totalTime.Seconds(), t.currentWp
+	return t.athlete, t.pos, t.finished, t.totalTime.Seconds(), t.currentWp, t.tele
 }
 
-func (t *Tracker) updatePosition(p Position, path []GeoPoint, raceStartedAt *time.Time, raceStarted bool) (bool, float64, int) {
+func (t *Tracker) updatePosition(p Position, path []GeoPoint, raceStartedAt *time.Time, raceStarted bool) (bool, float64, int, Telemetry) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
 	if t.finished {
-		return true, t.totalTime.Seconds(), t.currentWp
+		return true, t.totalTime.Seconds(), t.currentWp, t.tele
+	}
+
+	// Smooth ground speed from the step between the previous fix and this one.
+	prev := t.pos
+	if dt := p.Timestamp.Sub(prev.Timestamp).Seconds(); dt > 0 && dt < 30 {
+		inst := distMeters(prev.Latitude, prev.Longitude, p.Latitude, p.Longitude) / dt
+		if inst > 12 { // clamp GPS jumps (>43 km/h isn't a runner)
+			inst = 12
+		}
+		if t.speedMps == 0 {
+			t.speedMps = inst
+		} else {
+			t.speedMps = 0.35*inst + 0.65*t.speedMps // EWMA
+		}
 	}
 
 	t.pos = p
 
 	if len(path) == 0 {
-		return false, 0, t.currentWp
+		return false, 0, t.currentWp, t.tele
 	}
 
 	// Advance through waypoints within 12 m (tighter finish detection).
@@ -145,7 +172,33 @@ func (t *Tracker) updatePosition(p Position, path []GeoPoint, raceStartedAt *tim
 		}
 	}
 
-	return t.finished, t.totalTime.Seconds(), t.currentWp
+	t.tele = computeTelemetry(t.speedMps, path, t.currentWp, p, t.finished)
+	return t.finished, t.totalTime.Seconds(), t.currentWp, t.tele
+}
+
+// computeTelemetry turns a smoothed speed into the speed/pace/ETA readout.
+func computeTelemetry(speedMps float64, path []GeoPoint, currentWp int, p Position, finished bool) Telemetry {
+	tele := Telemetry{SpeedKmh: speedMps * 3.6}
+	if speedMps > 0.4 { // moving faster than a slow walk (~1.4 km/h)
+		tele.PaceSecPerKm = 1000.0 / speedMps
+		if !finished {
+			tele.EtaSec = remainingDist(path, currentWp, p) / speedMps
+		}
+	}
+	return tele
+}
+
+// remainingDist estimates metres left to the finish: from the current fix to the
+// next waypoint, then along every remaining segment of the route.
+func remainingDist(path []GeoPoint, currentWp int, p Position) float64 {
+	if currentWp >= len(path) {
+		return 0
+	}
+	d := distMeters(p.Latitude, p.Longitude, path[currentWp].Latitude, path[currentWp].Longitude)
+	for i := currentWp; i+1 < len(path); i++ {
+		d += distMeters(path[i].Latitude, path[i].Longitude, path[i+1].Latitude, path[i+1].Longitude)
+	}
+	return d
 }
 
 // ─── Registry ────────────────────────────────────────────────────────────────
@@ -308,7 +361,7 @@ func (r *Registry) AthletesByRace(raceID string) []AthleteView {
 
 	out := make([]AthleteView, 0)
 	for _, t := range r.trackers {
-		ath, pos, finished, total, wp := t.snapshot()
+		ath, pos, finished, total, wp, tele := t.snapshot()
 		if ath.RaceID != raceID {
 			continue
 		}
@@ -318,6 +371,7 @@ func (r *Registry) AthletesByRace(raceID string) []AthleteView {
 			Finished:     finished,
 			TotalTimeSec: total,
 			Waypoint:     wp,
+			Telemetry:    tele,
 		})
 	}
 	return out
@@ -342,7 +396,7 @@ func (r *Registry) UpdatePosition(id string, p Position) bool {
 		return false
 	}
 
-	finished, total, wp := t.updatePosition(p, race.Path, race.StartedAt, race.Status == "started")
+	finished, total, wp, tele := t.updatePosition(p, race.Path, race.StartedAt, race.Status == "started")
 
 	r.broadcastAthleteSSE(AthleteSSE{
 		Type:         "athlete",
@@ -352,6 +406,7 @@ func (r *Registry) UpdatePosition(id string, p Position) bool {
 		Finished:     finished,
 		TotalTimeSec: total,
 		Waypoint:     wp,
+		Telemetry:    tele,
 	})
 	return true
 }
@@ -796,9 +851,65 @@ func generateSelfSignedCert() (tls.Certificate, error) {
 	return tls.X509KeyPair(certPEM, keyPEM)
 }
 
+// ─── Request logging ──────────────────────────────────────────────────────────
+
+// statusRecorder captures the response status code so the access log can report it.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+// requestLogger emits one structured line per HTTP request. The SSE stream and the
+// high-frequency position endpoint are skipped so the log stays readable.
+func requestLogger(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/stream" || strings.HasSuffix(req.URL.Path, "/position") {
+			next.ServeHTTP(w, req)
+			return
+		}
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, req)
+		slog.Info("http",
+			"method", req.Method,
+			"path", req.URL.Path,
+			"status", rec.status,
+			"dur", time.Since(start).Round(time.Millisecond).String(),
+		)
+	})
+}
+
+// ─── Startup banner ───────────────────────────────────────────────────────────
+
+func printBanner(localAddrs []net.IP) {
+	fmt.Println()
+	fmt.Println("  AtletaTrack — cronometragem ao vivo")
+	fmt.Println("  ─────────────────────────────────────────────────────")
+	fmt.Println("  HTTPS pronto · certificado TLS self-signed gerado em memória")
+	fmt.Println()
+	fmt.Printf("  %-10s https://localhost:8443\n", "Local")
+	for _, ip := range localAddrs {
+		fmt.Printf("  %-10s https://%s:8443\n", "Rede", ip)
+	}
+	fmt.Printf("  %-10s http://:8080 → https://:8443\n", "Redirect")
+	fmt.Println()
+	fmt.Println(`  Abra o endereço de "Rede" no celular para usar o GPS.`)
+	fmt.Println("  Pressione Ctrl+C para encerrar.")
+	fmt.Println()
+}
+
 // ─── Main ─────────────────────────────────────────────────────────────────────
 
 func main() {
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	})))
+
 	reg := NewRegistry()
 
 	mux := http.NewServeMux()
@@ -808,10 +919,11 @@ func main() {
 	mux.HandleFunc("/stream", reg.handleStream)
 	mux.Handle("/", http.FileServer(http.Dir(".")))
 
-	// ── Generate self-signed TLS certificate (in memory, no files) ──
+	// Generate the self-signed TLS certificate in memory (no files on disk).
 	cert, err := generateSelfSignedCert()
 	if err != nil {
-		log.Fatalf("❌ Erro ao gerar certificado TLS: %v", err)
+		slog.Error("falha ao gerar certificado TLS", "err", err)
+		os.Exit(1)
 	}
 
 	tlsCfg := &tls.Config{
@@ -819,12 +931,11 @@ func main() {
 		MinVersion:   tls.VersionTLS12,
 	}
 
-	// ── HTTP → HTTPS redirect on :8080 ──
+	// Redirect plain HTTP on :8080 to HTTPS on :8443.
 	go func() {
 		redirectMux := http.NewServeMux()
 		redirectMux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 			host := r.Host
-			// Replace port 8080 with 8443 in the redirect
 			if h, _, err := net.SplitHostPort(host); err == nil {
 				host = net.JoinHostPort(h, "8443")
 			} else {
@@ -832,26 +943,21 @@ func main() {
 			}
 			http.Redirect(w, r, "https://"+host+r.RequestURI, http.StatusMovedPermanently)
 		})
-		log.Println("  HTTP  :8080  → redireciona para HTTPS :8443")
-		_ = http.ListenAndServe(":8080", redirectMux)
+		if err := http.ListenAndServe(":8080", redirectMux); err != nil {
+			slog.Error("servidor de redirecionamento HTTP encerrado", "err", err)
+		}
 	}()
 
-	// ── HTTPS server on :8443 ──
 	httpsServer := &http.Server{
 		Addr:      ":8443",
-		Handler:   mux,
+		Handler:   requestLogger(mux),
 		TLSConfig: tlsCfg,
 	}
 
-	// Collect local IPs for the startup banner
-	localAddrs := localIPs()
+	printBanner(localIPs())
 
-	log.Println("══════════════════════════════════════════════════════")
-	log.Println("  AtletaTrack Live  →  HTTPS habilitado")
-	for _, ip := range localAddrs {
-		log.Printf("  Acesse:   https://%s:8443", ip)
+	if err := httpsServer.ListenAndServeTLS("", ""); err != nil {
+		slog.Error("servidor HTTPS encerrado", "err", err)
+		os.Exit(1)
 	}
-	log.Println("══════════════════════════════════════════════════════")
-
-	log.Fatal(httpsServer.ListenAndServeTLS("", ""))
 }

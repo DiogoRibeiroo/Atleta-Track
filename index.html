@@ -3,109 +3,215 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>AtletaTrack Live</title>
+  <title>AtletaTrack · cronometragem ao vivo</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800;900&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
   <style>
-    html, body { height: 100%; margin: 0; }
-    #map { height: 100%; width: 100%; }
-    .leaflet-container { background: #0f172a; }
+    :root{
+      --ink:#0B1417; --surface:#102020; --surface-2:#16292A;
+      --line:#244543; --signal:#FFA63D; --signal-2:#FFB55C;
+      --live:#46E0D0; --txt:#EAF2F1; --mut:#8AA3A1; --faint:#587370;
+    }
+    *{ -webkit-tap-highlight-color:transparent; }
+    html,body{ height:100%; margin:0; }
+    body{
+      background:var(--ink); color:var(--txt);
+      font-family:'Archivo',system-ui,sans-serif;
+      -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+    }
+    #map{ height:100%; width:100%; }
+    .leaflet-container{ background:#0a1112; font-family:inherit; }
+    .leaflet-popup-content-wrapper{ background:var(--surface-2); color:var(--txt); border:1px solid var(--line); border-radius:10px; }
+    .leaflet-popup-tip{ background:var(--surface-2); }
 
-    .tab-active {
-      background: rgba(236,72,153,0.18) !important;
-      border-color: #ec4899 !important;
-      color: #f9a8d4 !important;
+    .mono{ font-family:'IBM Plex Mono',ui-monospace,monospace; font-variant-numeric:tabular-nums; }
+    .tnum{ font-variant-numeric:tabular-nums; }
+
+    ::-webkit-scrollbar{ width:5px; height:5px; }
+    ::-webkit-scrollbar-thumb{ background:var(--line); border-radius:4px; }
+    ::-webkit-scrollbar-track{ background:transparent; }
+
+    /* ── wordmark ── */
+    .wordmark{ font-weight:900; letter-spacing:-.02em; font-size:1.15rem; }
+    .wordmark b{ color:var(--signal); }
+    .live-tag{
+      display:inline-flex; align-items:center; gap:.3rem;
+      font-family:'IBM Plex Mono',monospace; font-size:9px; font-weight:600;
+      letter-spacing:.18em; color:var(--live);
+      border:1px solid rgba(70,224,208,.35); border-radius:99px; padding:.1rem .4rem;
+    }
+    .live-dot{
+      width:7px; height:7px; border-radius:50%; background:var(--live); flex:none;
+      box-shadow:0 0 0 0 rgba(70,224,208,.6); animation:livePulse 1.8s infinite;
+    }
+    @keyframes livePulse{
+      0%{ box-shadow:0 0 0 0 rgba(70,224,208,.55); }
+      70%{ box-shadow:0 0 0 7px rgba(70,224,208,0); }
+      100%{ box-shadow:0 0 0 0 rgba(70,224,208,0); }
     }
 
-    ::-webkit-scrollbar { width: 4px; height: 4px; }
-    ::-webkit-scrollbar-track { background: transparent; }
-    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 4px; }
+    /* ── surfaces ── */
+    .card{ background:var(--surface); border:1px solid var(--line); border-radius:14px; }
+    .hair{ border-color:var(--line); }
+    .lbl{ font-size:10px; text-transform:uppercase; letter-spacing:.18em; color:var(--mut); }
 
-    #toast {
-      position: fixed; bottom: 1.5rem; left: 50%; transform: translateX(-50%);
-      background: #1e293b; border: 1px solid #334155;
-      color: #f1f5f9; padding: .6rem 1.2rem; border-radius: .75rem;
-      font-size: .8rem; font-weight: 600; pointer-events: none;
-      opacity: 0; transition: opacity .3s; z-index: 9999;
-      box-shadow: 0 8px 32px rgba(0,0,0,.5);
+    /* ── inputs ── */
+    .fld{
+      width:100%; background:#0a1414; border:1px solid var(--line); border-radius:10px;
+      padding:.6rem .75rem; color:var(--txt); font-size:.9rem; outline:none;
+      transition:border-color .15s, box-shadow .15s;
     }
-    #toast.show { opacity: 1; }
+    .fld::placeholder{ color:var(--faint); }
+    .fld:focus{ border-color:var(--signal); box-shadow:0 0 0 3px rgba(255,166,61,.14); }
+    input[type=color].fld{ padding:.25rem; height:2.5rem; cursor:pointer; }
+
+    /* ── buttons ── */
+    .btn{
+      border:1px solid transparent; border-radius:10px; font-weight:700; font-size:.85rem;
+      padding:.62rem .8rem; cursor:pointer; transition:transform .08s, background .15s, border-color .15s, color .15s;
+    }
+    .btn:active{ transform:translateY(1px); }
+    .btn:disabled{ opacity:.55; cursor:default; }
+    .btn-signal{ background:var(--signal); color:#1a0f00; }
+    .btn-signal:hover:not(:disabled){ background:var(--signal-2); }
+    .btn-live{ background:rgba(70,224,208,.1); border-color:rgba(70,224,208,.4); color:var(--live); }
+    .btn-live:hover:not(:disabled){ background:rgba(70,224,208,.18); }
+    .btn-ghost{ background:transparent; border-color:var(--line); color:var(--txt); }
+    .btn-ghost:hover:not(:disabled){ border-color:var(--signal); color:var(--signal); }
+    .btn-dash{ background:transparent; border:1px dashed var(--line); color:var(--mut); }
+    .btn-dash:hover{ border-color:var(--signal); color:var(--signal); }
+
+    /* ── race tabs ── */
+    .race-tab{
+      flex:none; display:flex; align-items:center; gap:.4rem; white-space:nowrap;
+      padding:.4rem .7rem; border-radius:9px; border:1px solid var(--line);
+      color:var(--mut); font-size:.78rem; font-weight:600; cursor:pointer;
+      transition:border-color .15s, color .15s, background .15s;
+    }
+    .race-tab:hover{ border-color:var(--signal); color:var(--txt); }
+    .race-tab.active{ background:rgba(255,166,61,.12); border-color:var(--signal); color:var(--signal); }
+
+    /* ── chronometer ── */
+    .chrono{ font-family:'IBM Plex Mono',monospace; font-variant-numeric:tabular-nums;
+      font-weight:600; font-size:2.1rem; line-height:1; letter-spacing:.02em; color:var(--mut); }
+
+    /* ── status badge ── */
+    .badge{ font-size:10px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
+      padding:.15rem .5rem; border-radius:99px; border:1px solid; }
+
+    /* ── timing board row ── */
+    .trow{ position:relative; background:var(--surface-2); border:1px solid var(--line);
+      border-radius:12px; padding:.6rem .65rem; transition:border-color .2s, background .2s; }
+    .trow.me{ border-color:rgba(70,224,208,.5); }
+    .trow.fin{ border-color:rgba(255,166,61,.45); background:rgba(255,166,61,.06); }
+    .pos{ width:1.5rem; text-align:center; font-weight:700; font-size:.82rem; flex:none; }
+    .bib{ width:1.6rem; height:1.6rem; flex:none; border-radius:7px; display:flex; align-items:center;
+      justify-content:center; font-family:'IBM Plex Mono',monospace; font-weight:700; font-size:.7rem; color:#0B1417; }
+    .ath-name{ font-weight:600; font-size:.85rem; }
+    .you{ color:var(--live); font-size:9px; font-weight:600; letter-spacing:.06em; }
+    .pace{ font-family:'IBM Plex Mono',monospace; font-variant-numeric:tabular-nums;
+      font-weight:600; font-size:1.05rem; color:var(--txt); }
+    .unit{ font-size:.58rem; color:var(--mut); margin-left:.12rem; letter-spacing:.04em; }
+    .stat{ font-size:.7rem; color:var(--mut); }
+
+    /* ── progress rail ── */
+    .rail{ height:5px; border-radius:99px; background:#0a1414; overflow:hidden; }
+    .rail > i{ display:block; height:100%; border-radius:99px; position:relative; transition:width .5s ease; }
+    .rail.move > i::after{
+      content:''; position:absolute; inset:0;
+      background-image:linear-gradient(115deg, transparent 0 32%, rgba(255,255,255,.45) 50%, transparent 68% 100%);
+      background-size:16px 100%; animation:railmove .65s linear infinite;
+    }
+    @keyframes railmove{ to{ background-position:16px 0; } }
+
+    /* ── toast ── */
+    #toast{
+      position:fixed; bottom:1.4rem; left:50%; transform:translateX(-50%) translateY(8px);
+      background:var(--surface-2); border:1px solid var(--line); color:var(--txt);
+      padding:.6rem 1.1rem; border-radius:11px; font-size:.82rem; font-weight:600;
+      pointer-events:none; opacity:0; transition:opacity .25s, transform .25s; z-index:9999;
+      box-shadow:0 12px 40px rgba(0,0,0,.55);
+    }
+    #toast.show{ opacity:1; transform:translateX(-50%) translateY(0); }
+
+    .fade-in{ animation:fadeIn .35s ease both; }
+    @keyframes fadeIn{ from{ opacity:0; transform:translateY(6px); } to{ opacity:1; transform:none; } }
+
+    @media (prefers-reduced-motion: reduce){
+      .rail.move > i::after, .live-dot{ animation:none; }
+      .fade-in{ animation:none; }
+    }
   </style>
 </head>
 
-<body class="bg-slate-900 text-slate-100 flex flex-col md:flex-row h-full overflow-hidden">
+<body class="flex flex-col md:flex-row h-full overflow-hidden">
 
-  <!-- ─── SIDEBAR ─────────────────────────────────────────── -->
-  <aside class="w-full md:w-[22rem] bg-slate-800 border-b md:border-b-0 md:border-r border-slate-700 flex flex-col overflow-hidden">
+  <!-- ─── SIDEBAR / CONSOLE ─────────────────────────────────── -->
+  <aside class="w-full md:w-[23rem] flex flex-col overflow-hidden"
+         style="background:var(--surface);border-right:1px solid var(--line);">
 
     <!-- Header -->
-    <div class="px-4 py-3 border-b border-slate-700 shrink-0">
-      <h1 class="text-lg font-black text-pink-500 tracking-tight">🏃 AtletaTrack Live</h1>
-      <div class="flex items-center gap-1.5 mt-1">
-        <span class="text-[10px] text-slate-500">Compartilhe:</span>
+    <div class="px-4 py-3 shrink-0" style="border-bottom:1px solid var(--line);">
+      <div class="flex items-center justify-between gap-2">
+        <h1 class="wordmark">ATLETA<b>TRACK</b></h1>
+        <span class="live-tag"><span class="live-dot"></span>AO VIVO</span>
+      </div>
+      <div class="flex items-center gap-1.5 mt-1.5">
+        <span class="lbl">link da prova</span>
         <button id="share-url"
-          class="text-[10px] text-sky-400 font-mono hover:text-sky-300 transition-colors"
-          onclick="navigator.clipboard.writeText(this.textContent).then(()=>toast('🔗 Link copiado!'))">
-        </button>
+          class="mono text-[11px]" style="color:var(--live);"
+          onclick="navigator.clipboard.writeText(this.textContent).then(()=>toast('Link copiado'))"></button>
       </div>
     </div>
 
     <!-- Race tab bar -->
-    <div id="race-tabs"
-      class="flex items-center gap-1.5 px-2 py-2 border-b border-slate-700 overflow-x-auto shrink-0 min-h-[3rem]">
-      <button id="btn-new-race-tab"
-        class="shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-lg border border-dashed border-slate-600 text-slate-400 text-xs hover:border-sky-500 hover:text-sky-400 transition-colors whitespace-nowrap">
-        + Nova prova
-      </button>
+    <div id="race-tabs" class="flex items-center gap-1.5 px-3 py-2 overflow-x-auto shrink-0 min-h-[3rem]"
+         style="border-bottom:1px solid var(--line);">
+      <button id="btn-new-race-tab" class="btn-dash race-tab">+ Nova prova</button>
     </div>
 
     <!-- ── Panel: empty state ── -->
     <div id="panel-empty" class="flex-1 flex flex-col items-center justify-center p-8 text-center">
-      <div class="text-5xl mb-4">🏁</div>
-      <p class="text-slate-300 font-semibold">Nenhuma prova ainda</p>
-      <p class="text-slate-500 text-xs mt-1">Clique em <span class="text-sky-400 font-bold">+ Nova prova</span> para começar.</p>
+      <div class="mono text-3xl mb-3" style="color:var(--faint);letter-spacing:.1em;">00:00</div>
+      <p class="font-semibold" style="color:var(--txt);">Sem provas no cronômetro</p>
+      <p class="text-xs mt-1" style="color:var(--mut);">Crie uma em <span style="color:var(--signal);font-weight:700;">+ Nova prova</span> e trace o percurso no mapa.</p>
     </div>
 
     <!-- ── Panel: new race form ── -->
     <div id="panel-new-race" class="hidden flex-1 overflow-y-auto p-4 space-y-4">
-      <h2 class="text-sm font-bold text-sky-400">✏️ Nova prova</h2>
+      <div class="lbl">nova prova</div>
 
       <div>
-        <label class="block text-[10px] uppercase tracking-widest text-slate-400 mb-1.5">Nome</label>
-        <input id="new-race-name" type="text" placeholder="Ex.: Circuito do Parque"
-          class="w-full bg-slate-900 border border-slate-700 focus:border-sky-500 outline-none rounded-lg px-3 py-2 text-sm transition-colors"/>
+        <label class="lbl block mb-1.5">Nome</label>
+        <input id="new-race-name" type="text" placeholder="Ex.: Circuito do Parque" class="fld"/>
       </div>
 
       <div>
-        <label class="block text-[10px] uppercase tracking-widest text-slate-400 mb-1.5">Cor da rota</label>
-        <input id="new-race-color" type="color" value="#ec4899"
-          class="w-full h-10 bg-slate-900 border border-slate-700 rounded-lg cursor-pointer"/>
+        <label class="lbl block mb-1.5">Cor da rota</label>
+        <input id="new-race-color" type="color" value="#FFA63D" class="fld"/>
       </div>
 
-      <div class="bg-slate-900/60 border border-slate-700 rounded-xl p-3 space-y-2">
-        <p class="text-[11px] text-slate-400">
-          Ative o desenho e clique no mapa para traçar o percurso.<br>
-          <span class="text-emerald-400">Primeiro ponto = Largada</span> &nbsp;·&nbsp;
-          <span class="text-amber-400">Último ponto = Chegada</span>
+      <div class="card p-3 space-y-2">
+        <p class="text-[11px]" style="color:var(--mut);line-height:1.5;">
+          Ative o desenho e clique no mapa pra marcar o percurso.<br>
+          <span style="color:var(--live);">Primeiro ponto = largada</span> ·
+          <span style="color:var(--signal);">último = chegada</span>
         </p>
-        <div id="draft-counter" class="text-xs text-sky-400 font-mono min-h-[1rem]"></div>
+        <div id="draft-counter" class="mono text-xs min-h-[1rem]" style="color:var(--live);"></div>
       </div>
 
-      <div class="flex flex-wrap gap-2">
-        <button id="btn-toggle-draw"
-          class="flex-1 bg-sky-700 hover:bg-sky-600 text-white text-sm font-semibold px-3 py-2 rounded-lg transition-colors">
-          ✏️ Ativar desenho
-        </button>
-        <button id="btn-clear-draft"
-          class="bg-slate-700 hover:bg-slate-600 text-white text-sm font-semibold px-3 py-2 rounded-lg transition-colors">
-          🗑 Limpar
-        </button>
+      <div class="flex gap-2">
+        <button id="btn-toggle-draw" class="btn btn-live flex-1">Ativar desenho</button>
+        <button id="btn-clear-draft" class="btn btn-ghost">Limpar</button>
       </div>
 
-      <button id="btn-save-race"
-        class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 rounded-lg transition-colors text-sm">
-        💾 Salvar prova
-      </button>
+      <button id="btn-save-race" class="btn btn-signal w-full">Salvar prova</button>
     </div>
 
     <!-- ── Panel: race detail ── -->
@@ -115,44 +221,43 @@
       <div class="flex items-start gap-3">
         <div id="rp-color-bar" class="w-1 self-stretch rounded-full shrink-0"></div>
         <div class="flex-1 min-w-0">
-          <h2 id="rp-name" class="text-base font-bold text-white leading-tight truncate"></h2>
+          <h2 id="rp-name" class="text-base font-extrabold leading-tight truncate" style="color:var(--txt);"></h2>
           <div class="flex items-center flex-wrap gap-2 mt-1.5">
-            <span id="rp-status-badge" class="text-[10px] px-2 py-0.5 rounded-full font-semibold"></span>
-            <span id="rp-path-info" class="text-[10px] text-slate-500"></span>
+            <span id="rp-status-badge" class="badge"></span>
+            <span id="rp-path-info" class="mono text-[11px]" style="color:var(--mut);"></span>
           </div>
         </div>
       </div>
 
+      <!-- Master chronometer -->
+      <div class="card px-4 py-3 flex items-end justify-between">
+        <div>
+          <div class="lbl mb-1">tempo de prova</div>
+          <div id="rp-clock" class="chrono">00:00</div>
+        </div>
+        <div id="rp-clock-label" class="text-[11px] mb-1" style="color:var(--mut);"></div>
+      </div>
+
       <!-- Race actions -->
       <div class="flex gap-2">
-        <button id="rp-btn-start"
-          class="hidden flex-1 bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-bold py-2.5 rounded-lg transition-colors">
-          🚀 Iniciar prova
-        </button>
-        <button id="rp-btn-bot"
-          class="flex-1 bg-violet-700 hover:bg-violet-600 text-white text-sm font-bold py-2.5 rounded-lg transition-colors">
-          🤖 + Bot
-        </button>
+        <button id="rp-btn-start" class="btn btn-signal hidden flex-1">Iniciar prova</button>
+        <button id="rp-btn-bot" class="btn btn-ghost flex-1">+ Bot de teste</button>
       </div>
 
       <!-- Join as participant -->
-      <div class="bg-slate-950/60 border border-slate-700 rounded-xl p-3 space-y-2">
-        <h3 class="text-[10px] uppercase tracking-widest text-slate-400">Entrar como participante</h3>
-        <input id="rp-participant-name" type="text" placeholder="Seu nome"
-          class="w-full bg-slate-900 border border-slate-700 focus:border-pink-500 outline-none rounded-lg px-3 py-2 text-sm transition-colors"/>
-        <button id="rp-btn-join"
-          class="w-full bg-pink-600 hover:bg-pink-500 text-white font-bold py-2 rounded-lg text-sm transition-colors">
-          📍 Entrar e ligar GPS
-        </button>
-        <p id="rp-gps-status" class="text-[11px] text-slate-400 min-h-[1rem]"></p>
+      <div class="card p-3 space-y-2">
+        <div class="lbl">entrar como participante</div>
+        <input id="rp-participant-name" type="text" placeholder="Seu nome" class="fld"/>
+        <button id="rp-btn-join" class="btn btn-live w-full">Entrar e ligar GPS</button>
+        <p id="rp-gps-status" class="text-[11px] min-h-[1rem]" style="color:var(--mut);"></p>
       </div>
 
-      <!-- Leaderboard -->
-      <div class="bg-slate-950/60 border border-slate-700 rounded-xl p-3">
+      <!-- Timing board -->
+      <div class="card p-3">
         <div class="flex items-center justify-between mb-2.5">
-          <h3 class="text-sm font-bold text-amber-400">Classificação</h3>
-          <span class="flex items-center gap-1 text-[10px] text-slate-500">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>ao vivo
+          <div class="lbl" style="color:var(--signal);">placar</div>
+          <span class="flex items-center gap-1.5 text-[10px]" style="color:var(--mut);">
+            <span class="live-dot"></span>tempo real
           </span>
         </div>
         <div id="rp-leaderboard" class="space-y-1.5"></div>
@@ -166,7 +271,6 @@
     <div id="map"></div>
   </main>
 
-  <!-- Toast -->
   <div id="toast"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -183,16 +287,17 @@
 
   // ─── App state ───────────────────────────────────────────────────────────
   const S = {
-    races:             [],
-    currentRaceId:     localStorage.getItem('atl_raceId')  || null,
-    currentAthleteId:  localStorage.getItem('atl_athId')   || null,
-    drawing:           false,
-    draftPath:         [],
-    gpsWatchId:        null,
+    races:            [],
+    currentRaceId:    localStorage.getItem('atl_raceId') || null,
+    currentAthleteId: localStorage.getItem('atl_athId')  || null,
+    drawing:          false,
+    draftPath:        [],
+    gpsWatchId:       null,
   };
 
   let athletesById = {};
   let markersById  = {};
+  let rowsById     = {}; // leaderboard rows keyed by athlete id, reused across renders
 
   // ─── Toast ───────────────────────────────────────────────────────────────
   let toastTimer;
@@ -204,59 +309,93 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), 2500);
   }
 
-  // ─── Share URL (always shows https + port 8443) ──────────────────────────
+  // ─── Share URL (always https + port 8443) ────────────────────────────────
   (function () {
-    const proto = location.protocol;                          // "https:"
-    const host  = location.hostname;                          // IP or localhost
+    const proto = location.protocol;
+    const host  = location.hostname;
     const port  = location.port || (proto === 'https:' ? '443' : '80');
-    document.getElementById('share-url').textContent =
-      `${proto}//${host}:${port}`;
+    document.getElementById('share-url').textContent = `${proto}//${host}:${port}`;
   })();
 
-  // ─── Icons ───────────────────────────────────────────────────────────────
-  function makeIcon(emoji, bg, ring = false) {
+  // ─── Formatters ──────────────────────────────────────────────────────────
+  function formatTime(sec) {
+    if (sec < 60) return `${sec.toFixed(1)}s`;
+    const m = Math.floor(sec / 60);
+    const s = Math.round(sec % 60);
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+  function formatClock(sec) {
+    sec = Math.max(0, Math.floor(sec));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    const mm = String(m).padStart(2, '0'), ss = String(s).padStart(2, '0');
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  }
+  function formatPace(secPerKm) {
+    if (!secPerKm || secPerKm <= 0) return '—';
+    const m = Math.floor(secPerKm / 60), s = Math.round(secPerKm % 60);
+    return `${m}:${String(s).padStart(2, '0')}`;
+  }
+  function formatSpeed(kmh) { return (!kmh || kmh < 0.3) ? '0.0' : kmh.toFixed(1); }
+  function formatEta(sec) {
+    if (!sec || sec <= 0) return '—';
+    if (sec > 5400) return '90+ min';
+    return formatClock(sec);
+  }
+  // Escape user-provided text (athlete names) before it touches innerHTML.
+  function escapeHtml(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c =>
+      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  // ─── Markers ─────────────────────────────────────────────────────────────
+  function flagIcon(kind) {
+    const bg    = kind === 'start' ? 'var(--live)' : 'var(--signal)';
+    const glyph = kind === 'start' ? '▶' : '⚑';
     return L.divIcon({
       className: '',
-      html: `<div style="
-        width:34px;height:34px;border-radius:50%;
-        background:${bg};border:2.5px solid #fff;
-        display:flex;align-items:center;justify-content:center;
-        box-shadow:0 4px 18px rgba(0,0,0,.45);
-        font-size:17px;color:#fff;
-        ${ring ? 'outline:3px solid rgba(255,255,255,.35);outline-offset:2px;' : ''}
-      ">${emoji}</div>`,
-      iconSize:   [34,34],
-      iconAnchor: [17,17],
+      html: `<div style="width:28px;height:28px;border-radius:8px;background:${bg};
+        border:2px solid #fff;display:flex;align-items:center;justify-content:center;
+        color:#0B1417;font-size:13px;font-weight:700;box-shadow:0 4px 14px rgba(0,0,0,.5);">${glyph}</div>`,
+      iconSize: [28, 28], iconAnchor: [14, 14],
     });
   }
 
   function athleteIcon(ath, isMe) {
-    const emoji = ath.role === 'bot' ? '🤖' : '🏃';
-    const bg    = ath.finished ? '#eab308' : (ath.color || '#38bdf8');
-    return makeIcon(emoji, bg, isMe);
+    const bg   = ath.finished ? '#FFA63D' : (ath.color || '#46E0D0');
+    const ring = isMe
+      ? 'box-shadow:0 0 0 3px rgba(70,224,208,.9),0 4px 14px rgba(0,0,0,.5);'
+      : 'box-shadow:0 4px 14px rgba(0,0,0,.5);';
+    const num = (ath.number ?? '•');
+    return L.divIcon({
+      className: '',
+      html: `<div style="width:30px;height:30px;border-radius:9px;background:${bg};
+        border:2px solid #fff;display:flex;align-items:center;justify-content:center;
+        font-family:'IBM Plex Mono',monospace;font-weight:700;font-size:12px;color:#0B1417;${ring}">${num}</div>`,
+      iconSize: [30, 30], iconAnchor: [15, 15],
+    });
   }
 
   // ─── Panel switcher ──────────────────────────────────────────────────────
   function showPanel(name) {
     ['empty','new-race','race'].forEach(p => {
-      document.getElementById(`panel-${p}`).classList.toggle('hidden', p !== name);
-      if (p !== name) document.getElementById(`panel-${p}`).classList.remove('flex');
+      const el = document.getElementById(`panel-${p}`);
+      el.classList.toggle('hidden', p !== name);
+      el.classList.toggle('flex', p === name && p === 'empty');
     });
-    if (name === 'empty') document.getElementById('panel-empty').classList.add('flex');
   }
 
   // ─── Race tab bar ─────────────────────────────────────────────────────────
   function renderTabs() {
-    document.querySelectorAll('.race-tab').forEach(el => el.remove());
+    document.querySelectorAll('.race-tab:not(#btn-new-race-tab)').forEach(el => el.remove());
     const container = document.getElementById('race-tabs');
     const newBtn    = document.getElementById('btn-new-race-tab');
 
     S.races.forEach(race => {
       const btn = document.createElement('button');
-      btn.className = 'race-tab shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 text-slate-300 text-xs hover:border-pink-500 hover:text-pink-300 transition-colors whitespace-nowrap';
+      btn.className = 'race-tab';
       btn.dataset.raceId = race.id;
-      btn.innerHTML = `<span style="color:${race.color};font-size:8px;">●</span>${race.name}`;
-      if (race.id === S.currentRaceId) btn.classList.add('tab-active');
+      btn.innerHTML = `<span style="color:${race.color};font-size:9px;">●</span>${race.name}`;
+      if (race.id === S.currentRaceId) btn.classList.add('active');
       btn.addEventListener('click', () => selectRace(race.id));
       container.insertBefore(btn, newBtn);
     });
@@ -264,44 +403,136 @@
 
   function setTabActive(raceId) {
     document.querySelectorAll('.race-tab').forEach(btn => {
-      btn.classList.toggle('tab-active', btn.dataset.raceId === raceId);
+      btn.classList.toggle('active', btn.dataset.raceId === raceId);
     });
-    document.getElementById('btn-new-race-tab').classList.remove('tab-active');
+    document.getElementById('btn-new-race-tab').classList.remove('active');
   }
 
   // ─── Race panel ───────────────────────────────────────────────────────────
   function renderRacePanel(race) {
-    document.getElementById('rp-name').textContent       = race.name;
+    document.getElementById('rp-name').textContent = race.name;
     document.getElementById('rp-color-bar').style.background = race.color;
-    const distStr = race.distance_km > 0 ? `${race.distance_km.toFixed(1)} km` : '';
-    document.getElementById('rp-path-info').textContent = distStr;
+    document.getElementById('rp-path-info').textContent =
+      race.distance_km > 0 ? `${race.distance_km.toFixed(1)} km` : '';
 
     const badge    = document.getElementById('rp-status-badge');
     const startBtn = document.getElementById('rp-btn-start');
 
     if (race.status === 'waiting') {
-      badge.textContent  = '⏳ Aguardando';
-      badge.className    = 'text-[10px] px-2 py-0.5 rounded-full font-semibold bg-slate-700 text-slate-300';
+      badge.textContent  = 'Aguardando';
+      badge.style.cssText = 'color:var(--mut);border-color:var(--line);background:rgba(255,255,255,.02);';
       startBtn.classList.remove('hidden');
     } else if (race.status === 'started') {
-      badge.textContent  = '🟢 Em andamento';
-      badge.className    = 'text-[10px] px-2 py-0.5 rounded-full font-semibold bg-emerald-900/70 text-emerald-300';
+      badge.textContent  = 'Em andamento';
+      badge.style.cssText = 'color:var(--live);border-color:rgba(70,224,208,.4);background:rgba(70,224,208,.08);';
       startBtn.classList.add('hidden');
     } else {
-      badge.textContent  = '🏁 Finalizada';
-      badge.className    = 'text-[10px] px-2 py-0.5 rounded-full font-semibold bg-yellow-900/70 text-yellow-300';
+      badge.textContent  = 'Finalizada';
+      badge.style.cssText = 'color:var(--signal);border-color:rgba(255,166,61,.4);background:rgba(255,166,61,.08);';
       startBtn.classList.add('hidden');
     }
+    tickClock();
   }
 
-  // ─── Leaderboard ─────────────────────────────────────────────────────────
+  // ─── Master chronometer (counts up from started_at) ──────────────────────
+  function tickClock() {
+    const el  = document.getElementById('rp-clock');
+    const lbl = document.getElementById('rp-clock-label');
+    if (!el) return;
+    const race = S.races.find(r => r.id === S.currentRaceId);
+    if (!race) { el.textContent = '00:00'; el.style.color = 'var(--mut)'; lbl.textContent = ''; return; }
+
+    if (race.status === 'started' && race.started_at) {
+      const start = new Date(race.started_at).getTime();
+      el.textContent  = formatClock((Date.now() - start) / 1000);
+      el.style.color  = 'var(--signal)';
+      lbl.textContent = 'em andamento';
+    } else {
+      el.textContent  = '00:00';
+      el.style.color  = 'var(--mut)';
+      lbl.textContent = 'aguardando largada';
+    }
+  }
+  setInterval(tickClock, 250);
+
+  // ─── Timing board ─────────────────────────────────────────────────────────
+  // Rows are created once and then patched in place, so only genuinely changed
+  // values are touched. Recreating the DOM on every update would replay the
+  // `fade-in` animation and make every athlete flash on each tick.
+  function buildRow() {
+    const row = document.createElement('div');
+    row.className = 'trow';
+    row.innerHTML = `
+      <div class="flex items-center gap-2.5">
+        <span class="pos mono"></span>
+        <span class="bib"></span>
+        <div class="flex-1 min-w-0">
+          <div class="flex items-baseline justify-between gap-2">
+            <span class="ath-name truncate"></span>
+            <span class="pace"></span>
+          </div>
+          <div class="rail mt-1.5"><i></i></div>
+          <div class="flex items-center justify-between mt-1 stat">
+            <span class="spd mono"></span>
+            <span class="right"></span>
+          </div>
+        </div>
+      </div>`;
+    return row;
+  }
+
+  const posColor = i => i === 0 ? '#FFD24A' : i === 1 ? '#C9D4D3' : i === 2 ? '#E0904A' : 'var(--mut)';
+
+  function patchRow(row, ath, idx, isMe, pathLen) {
+    const tele = ath.telemetry || {};
+    const pct  = ath.finished ? 100
+      : pathLen > 1 ? Math.min(100, ((ath.waypoint - 1) / (pathLen - 1)) * 100) : 0;
+    const barColor = ath.finished ? 'var(--signal)' : ath.color;
+    const moving   = !ath.finished && (tele.speed_kmh || 0) > 0.5;
+
+    row.classList.toggle('fin', !!ath.finished);
+    row.classList.toggle('me', isMe);
+
+    const pos = row.querySelector('.pos');
+    pos.textContent = idx + 1;
+    pos.style.color = posColor(idx);
+
+    const bib = row.querySelector('.bib');
+    bib.textContent = ath.number ?? '';
+    bib.style.background = ath.color;
+
+    row.querySelector('.ath-name').innerHTML =
+      `${escapeHtml(ath.name)}${isMe ? ' <span class="you">VOCÊ</span>' : ''}`;
+    row.querySelector('.pace').innerHTML =
+      `${formatPace(tele.pace_sec_per_km)}<span class="unit">/km</span>`;
+
+    const rail = row.querySelector('.rail');
+    rail.classList.toggle('move', moving);
+    const bar = rail.querySelector('i');
+    bar.style.width = pct + '%';
+    bar.style.background = barColor;
+
+    row.querySelector('.spd').innerHTML =
+      `${formatSpeed(tele.speed_kmh)}<span class="unit">km/h</span>`;
+    row.querySelector('.right').innerHTML = ath.finished
+      ? `<span style="color:var(--signal);">✓ ${formatTime(ath.total_time_sec)}</span>`
+      : (formatEta(tele.eta_sec) !== '—'
+          ? `<span>ETA <span class="mono">${formatEta(tele.eta_sec)}</span></span>`
+          : `<span style="color:var(--faint);">na largada</span>`);
+  }
+
   function renderLeaderboard(athletes, pathLen) {
     const lb = document.getElementById('rp-leaderboard');
 
     if (athletes.length === 0) {
-      lb.innerHTML = '<p class="text-xs text-slate-500 text-center py-3">Nenhum participante ainda.<br><span class="text-[10px]">Clique em "Entrar e ligar GPS" no celular.</span></p>';
+      rowsById = {};
+      lb.innerHTML = `<p class="text-xs text-center py-3" style="color:var(--mut);">
+        Ninguém na prova ainda.<br><span class="text-[10px]" style="color:var(--faint);">Abra o link no celular e toque em “Entrar e ligar GPS”.</span></p>`;
       return;
     }
+
+    // Drop the empty-state placeholder the first time someone joins.
+    if (lb.querySelector(':scope > p')) { lb.innerHTML = ''; rowsById = {}; }
 
     const sorted = [...athletes].sort((a, b) => {
       if (a.finished && !b.finished) return -1;
@@ -310,42 +541,27 @@
       return b.waypoint - a.waypoint;
     });
 
-    lb.innerHTML = sorted.map((ath, idx) => {
-      const isMe    = ath.id === S.currentAthleteId;
-      const pct     = ath.finished
-        ? 100
-        : pathLen > 1 ? Math.min(100, ((ath.waypoint - 1) / (pathLen - 1)) * 100) : 0;
-      const barColor = ath.finished ? '#eab308' : ath.color;
-      const medal   = idx === 0 ? '🥇' : idx === 1 ? '🥈' : idx === 2 ? '🥉' : `${idx+1}º`;
-      const timeStr = ath.finished ? formatTime(ath.total_time_sec) : '';
+    const seen = new Set();
+    sorted.forEach((ath, idx) => {
+      const isMe = ath.id === S.currentAthleteId;
+      let row = rowsById[ath.id];
+      const isNew = !row;
+      if (isNew) { row = buildRow(); rowsById[ath.id] = row; }
+      patchRow(row, ath, idx, isMe, pathLen);
+      lb.appendChild(row); // moves an existing node into order without recreating it
+      // Animate only the entrance, then drop the class so reordering an existing
+      // row (appendChild can restart CSS animations) never makes it flash again.
+      if (isNew) {
+        row.classList.add('fade-in');
+        row.addEventListener('animationend', () => row.classList.remove('fade-in'), { once: true });
+      }
+      seen.add(ath.id);
+    });
 
-      return `
-        <div class="rounded-xl p-2.5 border transition-colors ${ath.finished ? 'bg-yellow-950/30 border-yellow-800/60' : 'bg-slate-700/25 border-slate-700/60'}">
-          <div class="flex items-center gap-2">
-            <span class="text-sm w-6 text-center shrink-0">${medal}</span>
-            <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${ath.color}"></span>
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-slate-100 truncate">
-                  ${ath.name}${isMe ? ' <span class="text-emerald-400 text-[10px] font-normal">(você)</span>' : ''}
-                </span>
-                <span class="text-[10px] font-mono text-slate-300 shrink-0">${timeStr}</span>
-              </div>
-              <div class="mt-1.5 h-1.5 rounded-full bg-slate-700 overflow-hidden">
-                <div class="h-full rounded-full transition-all duration-500"
-                  style="width:${pct}%;background:${barColor}"></div>
-              </div>
-            </div>
-          </div>
-        </div>`;
-    }).join('');
-  }
-
-  function formatTime(sec) {
-    if (sec < 60) return `${sec.toFixed(1)}s`;
-    const m = Math.floor(sec / 60);
-    const s = (sec % 60).toFixed(1);
-    return `${m}m ${s}s`;
+    // Remove rows for athletes that have left the race.
+    Object.keys(rowsById).forEach(id => {
+      if (!seen.has(id)) { rowsById[id].remove(); delete rowsById[id]; }
+    });
   }
 
   // ─── Map: route rendering ─────────────────────────────────────────────────
@@ -354,17 +570,28 @@
     layers.live.clearLayers();
     athletesById = {};
     markersById  = {};
+    rowsById     = {};
+    document.getElementById('rp-leaderboard').innerHTML = '';
 
     if (!race || !race.path || race.path.length < 2) return;
 
     const coords = race.path.map(p => [p.latitude, p.longitude]);
     const line   = L.polyline(coords, { color: race.color, weight: 5, opacity: .9 }).addTo(layers.race);
 
-    L.marker(coords[0], { icon: makeIcon('🏁', '#22c55e') }).addTo(layers.race).bindPopup('<b>Largada</b>');
-    L.marker(coords.at(-1), { icon: makeIcon('🏆', '#f59e0b') }).addTo(layers.race).bindPopup('<b>Chegada</b>');
+    L.marker(coords[0],     { icon: flagIcon('start')  }).addTo(layers.race).bindPopup('<b>Largada</b>');
+    L.marker(coords.at(-1), { icon: flagIcon('finish') }).addTo(layers.race).bindPopup('<b>Chegada</b>');
 
     const bounds = line.getBounds();
     if (bounds.isValid()) map.fitBounds(bounds.pad(0.2));
+  }
+
+  function athletePopup(ath) {
+    const tele = ath.telemetry || {};
+    const role = ath.role === 'bot' ? 'Bot' : 'Atleta';
+    const line = ath.finished
+      ? `✓ ${formatTime(ath.total_time_sec)}`
+      : `${formatSpeed(tele.speed_kmh)} km/h · ${formatPace(tele.pace_sec_per_km)}/km`;
+    return `<b>#${ath.number ?? ''} ${escapeHtml(ath.name)}</b><br><span style="color:var(--mut)">${role} · ${line}</span>`;
   }
 
   function upsertMarker(ath) {
@@ -372,10 +599,11 @@
     if (markersById[ath.id]) {
       markersById[ath.id].setLatLng([ath.position.latitude, ath.position.longitude]);
       markersById[ath.id].setIcon(athleteIcon(ath, isMe));
+      markersById[ath.id].setPopupContent(athletePopup(ath));
     } else {
       const m = L.marker([ath.position.latitude, ath.position.longitude], { icon: athleteIcon(ath, isMe) })
         .addTo(layers.live)
-        .bindPopup(`<b>${ath.name}</b><br>${ath.role}${ath.finished ? `<br>✅ ${formatTime(ath.total_time_sec)}` : ''}`);
+        .bindPopup(athletePopup(ath));
       markersById[ath.id] = m;
     }
   }
@@ -391,10 +619,7 @@
         });
 
         athletesById = {};
-        list.forEach(ath => {
-          athletesById[ath.id] = ath;
-          upsertMarker(ath);
-        });
+        list.forEach(ath => { athletesById[ath.id] = ath; upsertMarker(ath); });
 
         const race = S.races.find(r => r.id === raceId);
         renderLeaderboard(list, race?.path?.length ?? 2);
@@ -419,47 +644,40 @@
 
   // ─── Load races ───────────────────────────────────────────────────────────
   function loadRaces() {
-    fetch('/api/races')
+    return fetch('/api/races')
       .then(r => r.json())
       .then(races => {
         S.races = races;
         renderTabs();
 
-        if (races.length === 0) {
-          showPanel('empty');
-          return;
-        }
+        if (races.length === 0) { showPanel('empty'); return; }
 
-        const alreadyOnNew = !document.getElementById('panel-new-race').classList.contains('hidden');
-        if (alreadyOnNew) return;
+        const onNew = !document.getElementById('panel-new-race').classList.contains('hidden');
+        if (onNew) return;
 
-        if (S.currentRaceId && races.some(r => r.id === S.currentRaceId)) {
-          selectRace(S.currentRaceId);
-        } else {
-          selectRace(races[0].id);
-        }
+        if (S.currentRaceId && races.some(r => r.id === S.currentRaceId)) selectRace(S.currentRaceId);
+        else selectRace(races[0].id);
       })
       .catch(() => {});
   }
 
-  // ─── Buttons: new race tab ────────────────────────────────────────────────
+  // ─── New race tab ─────────────────────────────────────────────────────────
   document.getElementById('btn-new-race-tab').addEventListener('click', () => {
     S.currentRaceId = null;
-    document.querySelectorAll('.race-tab').forEach(b => b.classList.remove('tab-active'));
-    document.getElementById('btn-new-race-tab').classList.add('tab-active');
+    document.querySelectorAll('.race-tab').forEach(b => b.classList.remove('active'));
+    document.getElementById('btn-new-race-tab').classList.add('active');
     layers.race.clearLayers();
     layers.live.clearLayers();
     showPanel('new-race');
   });
 
   // ─── Drawing ──────────────────────────────────────────────────────────────
-  document.getElementById('btn-toggle-draw').addEventListener('click', () => {
+  const drawBtn = document.getElementById('btn-toggle-draw');
+  drawBtn.addEventListener('click', () => {
     S.drawing = !S.drawing;
-    const btn = document.getElementById('btn-toggle-draw');
-    btn.textContent = S.drawing ? '✏️ Desenho ATIVO — clique no mapa' : '✏️ Ativar desenho';
-    btn.className   = S.drawing
-      ? 'flex-1 bg-sky-500 text-white text-sm font-semibold px-3 py-2 rounded-lg transition-colors ring-2 ring-sky-300'
-      : 'flex-1 bg-sky-700 hover:bg-sky-600 text-white text-sm font-semibold px-3 py-2 rounded-lg transition-colors';
+    drawBtn.textContent = S.drawing ? 'Desenhando — clique no mapa' : 'Ativar desenho';
+    drawBtn.classList.toggle('btn-signal', S.drawing);
+    drawBtn.classList.toggle('btn-live', !S.drawing);
     map.getContainer().style.cursor = S.drawing ? 'crosshair' : '';
   });
 
@@ -473,8 +691,7 @@
     if (!S.drawing) return;
     S.draftPath.push({ latitude: e.latlng.lat, longitude: e.latlng.lng });
     renderDraft();
-    document.getElementById('draft-counter').textContent =
-      `${S.draftPath.length} ponto(s) marcado(s)`;
+    document.getElementById('draft-counter').textContent = `${S.draftPath.length} ponto(s)`;
   });
 
   function renderDraft() {
@@ -482,11 +699,13 @@
     if (!S.draftPath.length) return;
 
     const coords = S.draftPath.map(p => [p.latitude, p.longitude]);
-    L.polyline(coords, { color: '#38bdf8', weight: 4, dashArray: '9 6' }).addTo(layers.draft);
+    L.polyline(coords, { color: '#46E0D0', weight: 4, dashArray: '9 6' }).addTo(layers.draft);
 
     S.draftPath.forEach((p, i) => {
-      const bg = i === 0 ? '#22c55e' : i === S.draftPath.length - 1 ? '#f59e0b' : '#3b82f6';
-      L.marker([p.latitude, p.longitude], { icon: makeIcon('·', bg) }).addTo(layers.draft);
+      const bg = i === 0 ? '#46E0D0' : i === S.draftPath.length - 1 ? '#FFA63D' : '#587370';
+      L.circleMarker([p.latitude, p.longitude], {
+        radius: 5, color: '#fff', weight: 1.5, fillColor: bg, fillOpacity: 1,
+      }).addTo(layers.draft);
     });
   }
 
@@ -495,8 +714,8 @@
     const name  = document.getElementById('new-race-name').value.trim();
     const color = document.getElementById('new-race-color').value;
 
-    if (!name)                   { toast('⚠️ Digite o nome da prova.'); return; }
-    if (S.draftPath.length < 2)  { toast('⚠️ Marque pelo menos 2 pontos no mapa.'); return; }
+    if (!name)                  { toast('Dê um nome à prova.'); return; }
+    if (S.draftPath.length < 2) { toast('Marque pelo menos 2 pontos no mapa.'); return; }
 
     const res = await fetch('/api/races', {
       method: 'POST',
@@ -504,7 +723,7 @@
       body: JSON.stringify({ name, color, path: S.draftPath }),
     });
 
-    if (!res.ok) { toast('❌ Erro ao salvar prova.'); return; }
+    if (!res.ok) { toast('Não foi possível salvar a prova.'); return; }
 
     const race = await res.json();
 
@@ -512,34 +731,36 @@
     S.drawing   = false;
     layers.draft.clearLayers();
     map.getContainer().style.cursor = '';
-    document.getElementById('new-race-name').value         = '';
-    document.getElementById('draft-counter').textContent   = '';
-    document.getElementById('btn-toggle-draw').textContent = '✏️ Ativar desenho';
+    document.getElementById('new-race-name').value       = '';
+    document.getElementById('draft-counter').textContent = '';
+    drawBtn.textContent = 'Ativar desenho';
+    drawBtn.classList.remove('btn-signal');
+    drawBtn.classList.add('btn-live');
 
     await loadRaces();
     selectRace(race.id);
-    toast(`✅ Prova "${race.name}" criada!`);
+    toast(`Prova “${race.name}” criada`);
   });
 
   // ─── Start race ───────────────────────────────────────────────────────────
   document.getElementById('rp-btn-start').addEventListener('click', async () => {
     if (!S.currentRaceId) return;
     const res = await fetch(`/api/races/${S.currentRaceId}/start`, { method: 'POST' });
-    if (!res.ok) { toast('❌ ' + (await res.text())); return; }
+    if (!res.ok) { toast(await res.text()); return; }
     const race = await res.json();
     const idx  = S.races.findIndex(r => r.id === race.id);
     if (idx >= 0) S.races[idx] = race;
     renderRacePanel(race);
-    toast('🚀 Prova iniciada!');
+    toast('Prova iniciada');
   });
 
   // ─── Add bot ──────────────────────────────────────────────────────────────
   document.getElementById('rp-btn-bot').addEventListener('click', async () => {
     if (!S.currentRaceId) return;
     const res = await fetch(`/api/races/${S.currentRaceId}/bot`, { method: 'POST' });
-    if (!res.ok) { toast('❌ ' + (await res.text())); return; }
+    if (!res.ok) { toast(await res.text()); return; }
     const view = await res.json();
-    toast(`🤖 ${view.name} adicionado — aguardando largada!`);
+    toast(`${view.name} entrou — aguardando largada`);
     fetchAthletes(S.currentRaceId);
   });
 
@@ -550,12 +771,10 @@
     const name   = document.getElementById('rp-participant-name').value.trim() || 'Participante';
     const status = document.getElementById('rp-gps-status');
 
-    // Request GPS permission proactively before the API call,
-    // so the browser prompt is clearly tied to the user gesture.
-    status.textContent = '📡 Solicitando permissão de GPS...';
+    status.textContent = 'Pedindo permissão de GPS…';
     const permOk = await requestGPSPermission();
     if (!permOk) {
-      status.textContent = '❌ GPS negado. Permita localização nas configurações do navegador e tente novamente.';
+      status.textContent = 'GPS negado. Permita a localização nas configurações do navegador e tente de novo.';
       return;
     }
 
@@ -565,23 +784,23 @@
       body: JSON.stringify({ name, role: 'participant' }),
     });
 
-    if (!res.ok) { toast('❌ ' + (await res.text())); return; }
+    if (!res.ok) { toast(await res.text()); return; }
 
     const ath = await res.json();
     S.currentAthleteId = ath.id;
     localStorage.setItem('atl_athId', ath.id);
     localStorage.setItem('atl_athRace', S.currentRaceId);
 
-    status.textContent = '📡 GPS ativo — aguardando o início da prova...';
-    document.getElementById('rp-btn-join').textContent = '✅ Inscrito';
-    document.getElementById('rp-btn-join').disabled    = true;
+    status.textContent = 'GPS ativo — aguardando o início da prova.';
+    const joinBtn = document.getElementById('rp-btn-join');
+    joinBtn.textContent = 'Inscrito';
+    joinBtn.disabled    = true;
 
     startGPS(ath.id);
     fetchAthletes(S.currentRaceId);
   });
 
-  // Explicitly trigger geolocation so the browser permission prompt fires
-  // while we are inside a user-gesture handler. Resolves true/false.
+  // Trigger geolocation inside the user gesture so the prompt fires reliably.
   function requestGPSPermission() {
     return new Promise(resolve => {
       if (!navigator.geolocation) { resolve(false); return; }
@@ -595,10 +814,7 @@
 
   function startGPS(athId) {
     const status = document.getElementById('rp-gps-status');
-    if (!navigator.geolocation) {
-      status.textContent = '❌ Navegador sem suporte a GPS.';
-      return;
-    }
+    if (!navigator.geolocation) { status.textContent = 'Este navegador não tem suporte a GPS.'; return; }
     if (S.gpsWatchId !== null) navigator.geolocation.clearWatch(S.gpsWatchId);
 
     S.gpsWatchId = navigator.geolocation.watchPosition(
@@ -609,16 +825,16 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
           });
-          status.textContent = `📡 GPS enviando... (±${Math.round(pos.coords.accuracy)}m)`;
+          status.textContent = `GPS enviando (±${Math.round(pos.coords.accuracy)} m)`;
         } catch {
-          status.textContent = '⚠️ Erro ao enviar posição.';
+          status.textContent = 'Erro ao enviar posição.';
         }
       },
       err => {
         if (err.code === err.PERMISSION_DENIED) {
-          status.textContent = '❌ GPS bloqueado. Vá em Configurações → Permissões do site → Localização e permita.';
+          status.textContent = 'GPS bloqueado. Em Configurações → Permissões do site → Localização, permita o acesso.';
         } else {
-          status.textContent = `❌ GPS erro: ${err.message}`;
+          status.textContent = `Erro de GPS: ${err.message}`;
         }
       },
       { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 }
@@ -635,15 +851,13 @@
       if (msg.race_id !== S.currentRaceId) return;
 
       let ath = athletesById[msg.athlete_id];
-      if (!ath) {
-        fetchAthletes(msg.race_id);
-        return;
-      }
+      if (!ath) { fetchAthletes(msg.race_id); return; }
 
-      ath.position      = msg.position;
-      ath.finished      = msg.finished;
+      ath.position       = msg.position;
+      ath.finished       = msg.finished;
       ath.total_time_sec = msg.total_time_sec;
-      ath.waypoint      = msg.waypoint;
+      ath.waypoint       = msg.waypoint;
+      ath.telemetry      = msg.telemetry;
 
       upsertMarker(ath);
 
@@ -651,7 +865,7 @@
       renderLeaderboard(Object.values(athletesById), race?.path?.length ?? 2);
 
       if (msg.finished && msg.athlete_id === S.currentAthleteId) {
-        toast(`🏆 Você terminou em ${formatTime(msg.total_time_sec)}!`);
+        toast(`Chegada! Seu tempo: ${formatTime(msg.total_time_sec)}`);
       }
     }
 
@@ -663,8 +877,8 @@
       if (updated.id === S.currentRaceId) {
         renderRacePanel(updated);
         if (updated.status === 'started') {
-          toast('🚀 A prova começou!');
-          document.getElementById('rp-gps-status').textContent = '📡 Prova em andamento — GPS ativo!';
+          toast('A prova começou!');
+          document.getElementById('rp-gps-status').textContent = 'Prova em andamento — GPS ativo.';
         }
       }
     }
@@ -673,9 +887,7 @@
   sse.onerror = () => {};
 
   // ─── Periodic athlete refresh ─────────────────────────────────────────────
-  setInterval(() => {
-    if (S.currentRaceId) fetchAthletes(S.currentRaceId);
-  }, 5000);
+  setInterval(() => { if (S.currentRaceId) fetchAthletes(S.currentRaceId); }, 5000);
 
   // ─── Bootstrap ───────────────────────────────────────────────────────────
   loadRaces();
